@@ -5257,7 +5257,13 @@ try{
   function pad(n){return ('0'+n).slice(-2);}
   /* 4am on the wall clock, not four absolute hours back: on a DST change the
      two differ by an hour, and the day rolled at 3am or 5am */
-  function logicalNow(){var n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate(),n.getHours()-DAY_CUTOFF_H,n.getMinutes(),n.getSeconds());}
+  function logicalAt(n){return new Date(n.getFullYear(),n.getMonth(),n.getDate(),n.getHours()-DAY_CUTOFF_H,n.getMinutes(),n.getSeconds());}
+  function logicalNow(){return logicalAt(new Date());}
+  /* the 4am day a moment belongs to — by the wall clock, the same rule as
+     logicalNow. Taking four absolute hours off filed a moment an hour wrong
+     on the two DST nights (3–4am on the fall-back night, 4–5am on the
+     spring-forward one), so it could disagree with the day it was logged on */
+  function logicalKeyOf(t){return dkeyOf(logicalAt(t instanceof Date?t:new Date(t)));}
   function dkeyOf(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
   function dateOf(key){var p=key.split('-');return new Date(+p[0],+p[1]-1,+p[2]);}
   function addDays(d,n){return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);}
@@ -7091,7 +7097,7 @@ try{
     /* a slip entered as a count (no timestamps) is invisible to lastHitEver;
        date the clock from the end of that day instead of the older stamp */
     var lu=lastUseDay();
-    if(lu&&(!last||dkeyOf(new Date(last.getTime()-DAY_CUTOFF_H*3600000))<dkeyOf(lu))){
+    if(lu&&(!last||logicalKeyOf(last)<dkeyOf(lu))){
       var lend=new Date(lu.getFullYear(),lu.getMonth(),lu.getDate()+1,DAY_CUTOFF_H);
       last=lend>new Date()?new Date():lend;
     }
@@ -9016,13 +9022,13 @@ try{
       // today's logical day (before the 4am roll) shows just the time.
       var le=lastHitEver();
       if(!le){setTxt('stLast','–');}
-      else if(dkeyOf(new Date(le.getTime()-DAY_CUTOFF_H*3600000))===todayKey){
+      else if(logicalKeyOf(le)===todayKey){
         setTxt('stLast',fmtTime(le));
       }else{
         lastNums['stLast']=undefined;
         $('stLast').innerHTML=fmtTime(le)+' <small>'+fmtShort(le)+'</small>';
       }
-    }else if(dkeyOf(new Date(si.last.getTime()-DAY_CUTOFF_H*3600000))!==todayKey){
+    }else if(logicalKeyOf(si.last)!==todayKey){
       lastNums['stLast']=undefined;
       $('stLast').innerHTML=fmtTime(si.last)+' <small>'+fmtShort(si.last)+'</small>';
     }else{
@@ -10424,7 +10430,7 @@ try{
     var now=Date.now(),today0=0,last7=0,prev7=0;
     u.forEach(function(iso){
       var t=new Date(iso).getTime();
-      if(dkeyOf(new Date(t-DAY_CUTOFF_H*3600000))===todayKey)today0++;
+      if(logicalKeyOf(t)===todayKey)today0++;
       var age=now-t;
       if(age<7*MS_DAY)last7++;else if(age<14*MS_DAY)prev7++;
     });
@@ -13523,7 +13529,8 @@ try{
     function at(t,k){return Math.max(0,Math.min(100,(t-dateOf(k).getTime())/864000)).toFixed(1);}
     var last=pillLast(p.id),G=pillGoalH(p),due=last===null?null:last+G*3600000,ring=false;
     function delta(a,b){
-      if(a.all&&b.all)return {d:a.mg-b.mg,mg:true};
+      // rounded as fmtMg shows it: 0.1+0.2 against 0.3 is not "▴0"
+      if(a.all&&b.all)return {d:+(a.mg-b.mg).toFixed(3),mg:true};
       if(!a.all&&!b.all)return {d:a.n-b.n,mg:false};
       return null;
     }
@@ -13982,6 +13989,18 @@ try{
     for(var i=l.length-1;i>=0;i--)if(l[i].id===id&&Date.parse(l[i].t)===t)return i;
     return -1;
   }
+  /* a dose is known by its pill and its stamp, so a dose moved onto the
+     exact stamp of another of the same pill (a time set to 1:00 beside one
+     pressed onto the hour) would leave two that every edit, remove and undo
+     mistakes for each other: it goes a second on, as pillLog does */
+  function pillFreeAt(id,t,self){
+    var l=data.pills.log,clash=true;
+    while(clash){
+      clash=false;
+      for(var i=0;i<l.length;i++)if(i!==self&&l[i].id===id&&Date.parse(l[i].t)===t){clash=true;t+=1000;break;}
+    }
+    return t;
+  }
   // takes a dose out and hands it back, so an Undo returns it whole
   function pillDrop(id,t){
     var i=pillIndex(id,t),e=i>=0?data.pills.log.splice(i,1)[0]:null;
@@ -14026,6 +14045,7 @@ try{
       toast('That time hasn’t come yet<small>A dose can only be moved to a time that has passed.</small>');
       return;
     }
+    nt=pillFreeAt(pn.id,nt,i);
     data.pills.log[i].t=new Date(nt).toISOString();pillSortLog();
     pn.t=nt;
     hideToast();   // its Undo was holding the old timestamp
@@ -14036,6 +14056,7 @@ try{
     var i=pillIndex(pn.id,pn.t),nt=pn.t+d;
     if(i<0){pillUI.panel=null;renderPills(true);return;}
     if(nt>Date.now())return;
+    nt=pillFreeAt(pn.id,nt,i);
     data.pills.log[i].t=new Date(nt).toISOString();pillSortLog();
     if(pillDay(nt)!==pillDay(pn.t)){var nd=pillDay(nt);pillUI.day=nd===pillTodayKey()?null:nd;pillUI.wk=0;}
     pn.t=nt;
@@ -15854,13 +15875,22 @@ try{
       document.addEventListener('visibilitychange',function(){if(!document.hidden)reg.update().catch(function(){});});
     }).catch(function(){});
     /* a new build took over: reload, but never under an open sheet, editor
-       or half-typed field — wait for the next time the app is put away */
-    var hadCtl=!!navigator.serviceWorker.controller, swReload=false;
+       or half-typed field — wait for the next time the app is put away.
+       Unless nothing has been touched since the app came to the front: the
+       update check runs on every reopen, so the new build usually lands a
+       second or two after it, before a finger is down. Waiting for the next
+       time the app is put away is what made an update take two reopens;
+       a reload before any press can't lose anything. */
+    var hadCtl=!!navigator.serviceWorker.controller, swReload=false, swTouched=false;
+    ['pointerdown','keydown','input'].forEach(function(t){
+      document.addEventListener(t,function(){swTouched=true;},true);
+    });
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)swTouched=false;});
     navigator.serviceWorker.addEventListener('controllerchange',function(){
       if(!hadCtl){hadCtl=true;return;}
       if(swReload)return;swReload=true;
       function go(){location.reload();}
-      if(document.hidden)go();
+      if(document.hidden||!swTouched)go();
       else document.addEventListener('visibilitychange',function v(){if(document.hidden){document.removeEventListener('visibilitychange',v);go();}});
     });
   }
