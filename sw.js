@@ -1,6 +1,6 @@
 /* Taper to Zero — offline cache.
    Bump CACHE on any deploy so installed phones pick up the new version. */
-var CACHE = 'ttz-v10.14.0';
+var CACHE = 'ttz-v10.14.1';
 var SHELL = './index.html';
 var ASSETS = [
   './index.html',
@@ -84,8 +84,16 @@ self.addEventListener('fetch', function (e) {
     /* Network-first, but never wait on a dead connection with a good copy
        in hand: after 2.5s the cached page answers, and the fetch carries on
        in the background to refresh the cache for next time. */
+    /* 'no-cache' makes the browser ask the server (a cheap 304 when nothing
+       changed) instead of answering from its own HTTP cache. GitHub Pages
+       lets that cache keep a page for ten minutes, so a plain fetch right
+       after a deploy could hand back the OLD index.html, and put() would
+       then store it over the fresh copy the new worker had just cached:
+       the app needed a second reopen before the update showed. */
+    var fresh;
+    try { fresh = new Request(req, { cache: 'no-cache' }); } catch (err) { fresh = req; }
     var net =
-      fetch(req).then(function (res) {
+      fetch(fresh).then(function (res) {
         if (worthCaching(res)) { put(key, res); return res; }
         // reachable but wrong (portal, 404, redirect): prefer the last good copy
         return caches.match(key).then(function (hit) { return hit || res; });
