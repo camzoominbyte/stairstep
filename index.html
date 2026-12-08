@@ -1423,10 +1423,13 @@
   .px-it.sel>.ic{transform:rotate(90deg)}
   /* an opened pill's editor takes the block's whole width, under what was taken */
   .px-g>.px-in{grid-column:1/-1;margin:8px 0 0}
-  /* the total: not a block — one quiet line under the day, a pill after a pill */
-  .px-g.px-tot{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin:0 0 8px;padding:8px 4px 2px;border-top:1.5px solid var(--line-2)}
-  .px-tot .px-et{padding-top:0;font-family:var(--f-ui);font-size:12px;font-weight:650;letter-spacing:0;color:var(--ink-2)}
-  .px-tot .px-gl{display:contents}
+  /* the total: not a block — one quiet line under the day, a pill after a
+     pill. "Total" stands in the time column and the pills run and wrap in
+     the column beside it, so a long day's total never wraps back under the
+     word and the left edge stays a column of times. */
+  .px-g.px-tot{margin:0 0 8px;padding:8px 0 2px;border-top:1.5px solid var(--line-2)}
+  .px-tot .px-et{padding-top:0;line-height:22px;font-family:var(--f-ui);font-size:12px;font-weight:650;letter-spacing:0;color:var(--ink-2)}
+  .px-tot .px-gl{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
   .px-tr{display:flex;align-items:center;gap:5px;min-width:0;min-height:22px}
   .px-tr .px-d{width:8px;height:8px}
   .px-tr b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:650;color:var(--ink)}
