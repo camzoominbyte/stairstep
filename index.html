@@ -2748,6 +2748,17 @@
   .dt-parts{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;border-top:1px solid var(--line);padding-top:7px}
   .dt-parts span{font-size:11.5px;font-weight:600;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dt-parts b{font-family:var(--f-round);font-weight:700;color:var(--ink);margin-right:5px;font-variant-numeric:tabular-nums}
+  /* a small phone on its side (iPhone SE / 8, 667 wide) leaves a tile about
+     a hundred pixels of text: the small tiles drop their eyebrow icon so the
+     words fit, the score's parts stack, and the hero's figures scale with
+     the width as well as the height, so "10:00 AM" stays inside its card */
+  .dt-stats .dsv{font-size:clamp(14px,min(5.2vh,2.5vw),22px)}
+  .dt-stats .dsv small{font-size:.62em;font-weight:650;color:var(--ink-2);letter-spacing:0;margin-left:2px}
+  @media (max-width:760px){
+    .dtile:not(.hero) .dt-eyebrow .ic{display:none}
+    .dt-parts{grid-template-columns:1fr;gap:2px}
+    .dh-span{display:none}
+  }
   /* urge: tally when idle; a 20-minute countdown ring (fill is good) when running */
   .dt-urow{display:flex;align-items:center;justify-content:space-between;gap:10px}
   .dt-uring{width:clamp(44px,15vh,60px);height:auto;flex:none}
@@ -12414,6 +12425,8 @@ try{
     if(!$('dash')||!dashMQ.matches)return;
     var c=countOf(todayKey)||0;
     function ds(v,l){return '<span class="ds"><span class="dsv">'+v+'</span><span class="dsl">'+l+'</span></span>';}
+    // a clock time in the stat row: AM/PM small, so the figure is the hour
+    function dsTime(d){var t=fmtTime(d).split(' ');return t[0]+'<small>'+t[1]+'</small>';}
     function chip(cls,t){return '<span class="chip sm '+cls+'"><span class="dot"></span>'+t+'</span>';}
     // an optional compact dial: only if the app defines dashDialSVG() (it must
     // use its own gradient/def ids — the cockpit sits before #vToday in the DOM)
@@ -12441,7 +12454,8 @@ try{
       $('dhNote').textContent=c>0?'Slip logged — the clean total stays banked.':zeroTimelineNote(n,zeroCalDay());
     }else{
       var sch=schedule();
-      $('dhEyebrow').textContent=idx>=0?'Today · '+sch[idx].lbl:'Starts '+fmtShort(sch[0].start);
+      // the step's dates ride in their own span: a small phone on its side has room only for "Today" beside the chip
+      $('dhEyebrow').innerHTML=idx>=0?'Today<span class="dh-span">· '+esc(sch[idx].lbl)+'</span>':'Starts '+esc(fmtShort(sch[0].start));
       $('dhChip').innerHTML=c>cap?chip('over','Over cap'):c===cap?chip('atcap','At cap'):chip('under','Under cap');
       $('dhBig').innerHTML=c+'<small> of '+cap+'</small>';
       // pips: one per allowed hit, filled in the day's status; overs after
@@ -12459,7 +12473,7 @@ try{
         :String(phase.sessionMax);
       $('dhStats').innerHTML=ds(Math.max(0,cap-c),'left today')+
         ds(sessTxt,phase.single?'session':'left in session')+
-        ds(siH?fmtTime(siH.last):'–','last hit');
+        ds(siH?dsTime(siH.last):'–','last hit');
       $('dhNote').textContent=c>cap?(dayHeldTheStep(todayKey)?'Over the cap — the schedule just adjusted: this step runs a day longer, zero moved a day back.':'Over the cap — recorded; the dates stayed where they were.'):c===cap?'At the cap. Done for today.':(cap-c)+' left · under is always fine.';
     }
     var sc=scoreToday();
@@ -13442,6 +13456,13 @@ try{
   /* "2h 05m 34s", the seconds held back; once there is a day it leads and
      the seconds go — a clock that long is not read to the second */
   function pillTimerTxt(ms){
+    /* a press just before the hour is logged on the hour (pillSnap), so for
+       up to PILL_SNAP minutes the last dose is still ahead: count down to it
+       rather than sit at 0s, then count up from it */
+    if(ms<0){
+      var r=Math.ceil(-ms/1000),rm=Math.floor(r/60);
+      return '<i><small>in</small> '+(rm?rm+'<small>m</small> '+pad(r%60):r%60)+'<small>s</small></i>';
+    }
     var s=Math.max(0,Math.floor(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
     if(d)return d+'<small>d</small> '+h+'<small>h</small> '+pad(m)+'<small>m</small>';
     return (h?h+'<small>h</small> ':'')+(h||m?(h?pad(m):m)+'<small>m</small> ':'')+'<i>'+(h||m?pad(s%60):s%60)+'<small>s</small></i>';
