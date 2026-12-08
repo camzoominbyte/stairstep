@@ -1,10 +1,13 @@
 /* Taper to Zero — offline cache.
    Bump CACHE on any deploy so installed phones pick up the new version. */
-var CACHE = 'ttz-v10.14.0';
+var CACHE = 'ttz-v10.15.0';
 var SHELL = './index.html';
 var ASSETS = [
   './index.html',
   './guide.html',
+  './theme.js',
+  './app.js',
+  './guide.js',
   './manifest.webmanifest',
   './fonts/fraunces.woff2',
   './fonts/fraunces-italic.woff2',
@@ -76,11 +79,16 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin) return; // let cross-origin through untouched
 
   var isNav = req.mode === 'navigate' || /\.html$/.test(url.pathname);
+  /* the app's scripts live beside the pages (so the Content-Security-Policy
+     can refuse inline script), and they must move in step with the markup:
+     network-first like a page, never served stale from cache-first */
+  var isCode = !isNav && /\.js$/.test(url.pathname);
 
-  if (isNav) {
+  if (isNav || isCode) {
     // network-first for pages, each cached under its OWN key — a guide
     // visit must never overwrite the app shell with guide markup
-    var key = /guide\.html$/.test(url.pathname) ? './guide.html' : SHELL;
+    var key = isCode ? '.' + url.pathname.slice(url.pathname.lastIndexOf('/'))
+      : /guide\.html$/.test(url.pathname) ? './guide.html' : SHELL;
     /* Network-first, but never wait on a dead connection with a good copy
        in hand: after 2.5s the cached page answers, and the fetch carries on
        in the background to refresh the cache for next time. */
@@ -92,7 +100,8 @@ self.addEventListener('fetch', function (e) {
       }).catch(function () {
         return caches.match(key).then(function (hit) {
           // never resolve to undefined — that surfaces as a network error page
-          return hit || caches.match(SHELL).then(function (shell) {
+          if (hit || isCode) return hit || new Response('', { status: 503, statusText: 'Offline' });
+          return caches.match(SHELL).then(function (shell) {
             return shell || new Response(
               '<!doctype html><meta charset="utf-8"><title>Offline</title>' +
               '<body style="font:16px system-ui;padding:2rem;color:#5b5140;background:#faf6ee">' +
