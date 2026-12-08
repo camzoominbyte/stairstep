@@ -65,3 +65,22 @@ Served from GitHub Pages (root of `main`). When changing `index.html`, bump `CAC
 ```sh
 python3 -m http.server 8642
 ```
+
+## Testing
+
+A smoke test loads the app with made-up data (`tests/fixtures/sample.json`) at ten fixed clock times: around midnight, around 4 AM, near the hour snap, the first of the month, New Year, and both daylight-saving changes in New York. At each one it visits every tab. It fails on any console error, any uncaught exception, or NaN / undefined / Invalid Date showing on screen.
+
+Once:
+
+```sh
+npm install
+npx playwright install chromium
+```
+
+Then:
+
+```sh
+npm test
+```
+
+Known bugs that would make it fail go in the `KNOWN` list at the top of `tests/smoke.mjs`. They are printed as expected failures, so they never hide a new one. The test serves the folder itself and blocks the service worker, so nothing else needs to be running.
