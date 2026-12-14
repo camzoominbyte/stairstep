@@ -4,7 +4,7 @@ A small personal PWA for a cannabis step-down that began Jul 12, 2026 and adapts
 
 ## How it works
 
-- **Single page, no build step.** All app logic lives in `index.html`; `sw.js` + `manifest.webmanifest` make it an installable, offline-capable PWA. Type is the system's own (SF Pro / SF Pro Rounded via `ui-rounded`, SF Mono for clock stamps) plus a self-hosted Fraunces for the wordmark; icons are one inline SVG sprite.
+- **Single page, no build step.** The markup and styles live in `index.html` and all app logic in `app.js` (with `theme.js`, the tiny dark-mode boot script, and `guide.js` for the guide page). Scripts sit in their own files so the page's Content-Security-Policy can refuse any inline script — never add a `<script>` block or an `onclick=` attribute to the HTML, or the browser will block it. `sw.js` + `manifest.webmanifest` make it an installable, offline-capable PWA. Type is the system's own (SF Pro / SF Pro Rounded via `ui-rounded`, SF Mono for clock stamps) plus a self-hosted Fraunces for the wordmark; icons are one inline SVG sprite.
 - **Data stays on-device.** Everything is stored in `localStorage` under the `ttz2` key — nothing leaves the phone. A backup can be copied/imported from the "Backup & data" section in the app.
 - **Days end at 4am**, so a 1am session counts toward the evening it belongs to.
 
