@@ -1042,6 +1042,16 @@
 
   /* ---- the fifth move (#landCard) + its offer body (.lo, also inside Plan) ---- */
   .tc-land{box-shadow:var(--shadow-card),inset 0 0 0 1.5px color-mix(in srgb,var(--adjust) 32%,transparent)}
+  /* no record on this phone: only the card that says so */
+  #noRecord,.dt-norec{display:none}
+  body.no-record #noRecord{display:block}
+  body.no-record #vToday>:not(#noRecord){display:none!important}
+  body.no-record #dash>.dtile:not(.dt-norec){display:none!important}
+  .dt-norec{cursor:default}
+  body.no-record #dash>.dt-norec{display:flex;grid-column:1/-1;grid-row:1/-1;justify-content:center;gap:10px}
+  .nr-t{margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-.01em}
+  .nr-p{margin:0 0 14px;color:var(--ink-2);line-height:1.45}
+  .nr-s{margin:12px 0 0;font-size:13px;color:var(--ink-3)}
   .tc-land-h{display:flex;align-items:center;gap:10px;margin-bottom:12px}
   .tc-land-ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--adjust-bg);color:var(--adjust-t)}
   .tc-land-ic .ic{width:19px;height:19px}
@@ -3595,6 +3605,11 @@
   <!-- the landscape cockpit (M): always dark, six live tiles. The 17 dh*/dt*
        ids are written by renderDash and its 1s tick. #dhDial is an empty slot
        a compact dial can drop into (dashDialSVG, if the app defines one). -->
+  <div class="dtile dt-norec" id="dtNoRec" role="status">
+    <span class="dt-top"><span class="dt-eyebrow">Nothing logged here</span></span>
+    <span class="dt-mid">No record on this phone yet</span>
+    <span class="dt-sub">Turn the phone upright to restore a backup: More → Backup &amp; restore.</span>
+  </div>
   <button class="dtile hero" id="dtHero" aria-label="Open today in detail">
     <span class="dt-top"><span class="dt-eyebrow" id="dhEyebrow">Today</span><span class="dt-chip" id="dhChip"></span></span>
     <span class="dt-dial" id="dhDial" hidden></span>
@@ -3651,6 +3666,14 @@
 </header>
 
 <main class="view" id="vToday">
+<!-- no record on this phone (a fresh install, or storage wiped with no
+     snapshot to restore): nothing below is true yet, so Today says so -->
+<section class="card nr-card" id="noRecord" aria-labelledby="nrTitle">
+  <h2 class="nr-t" id="nrTitle">No record on this phone yet</h2>
+  <p class="nr-p">Nothing has been logged here, so there is no streak, cap or gap to show. If you have a backup, restore it and everything comes back.</p>
+  <div class="btn-row"><button class="btn go" id="nrRestore" data-nr="restore">Restore a backup</button></div>
+  <p class="nr-s">More (⋯, top right) → Backup &amp; restore → paste it → Import.</p>
+</section>
 <div class="banner adjust tc-banner" id="holdBanner" role="status">
   <span class="b-ic"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></span>
   <div class="b-tx">
