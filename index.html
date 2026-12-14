@@ -2753,6 +2753,17 @@
   .dt-parts{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;border-top:1px solid var(--line);padding-top:7px}
   .dt-parts span{font-size:11.5px;font-weight:600;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dt-parts b{font-family:var(--f-round);font-weight:700;color:var(--ink);margin-right:5px;font-variant-numeric:tabular-nums}
+  /* a small phone on its side (iPhone SE / 8, 667 wide) leaves a tile about
+     a hundred pixels of text: the small tiles drop their eyebrow icon so the
+     words fit, the score's parts stack, and the hero's figures scale with
+     the width as well as the height, so "10:00 AM" stays inside its card */
+  .dt-stats .dsv{font-size:clamp(14px,min(5.2vh,2.5vw),22px)}
+  .dt-stats .dsv small{font-size:.62em;font-weight:650;color:var(--ink-2);letter-spacing:0;margin-left:2px}
+  @media (max-width:760px){
+    .dtile:not(.hero) .dt-eyebrow .ic{display:none}
+    .dt-parts{grid-template-columns:1fr;gap:2px}
+    .dh-span{display:none}
+  }
   /* urge: tally when idle; a 20-minute countdown ring (fill is good) when running */
   .dt-urow{display:flex;align-items:center;justify-content:space-between;gap:10px}
   .dt-uring{width:clamp(44px,15vh,60px);height:auto;flex:none}

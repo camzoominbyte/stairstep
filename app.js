@@ -8242,6 +8242,8 @@
     if(!$('dash')||!dashMQ.matches)return;
     var c=countOf(todayKey)||0;
     function ds(v,l){return '<span class="ds"><span class="dsv">'+v+'</span><span class="dsl">'+l+'</span></span>';}
+    // a clock time in the stat row: AM/PM small, so the figure is the hour
+    function dsTime(d){var t=fmtTime(d).split(' ');return t[0]+'<small>'+t[1]+'</small>';}
     function chip(cls,t){return '<span class="chip sm '+cls+'"><span class="dot"></span>'+t+'</span>';}
     // an optional compact dial: only if the app defines dashDialSVG() (it must
     // use its own gradient/def ids — the cockpit sits before #vToday in the DOM)
@@ -8269,7 +8271,8 @@
       $('dhNote').textContent=c>0?'Slip logged — the clean total stays banked.':zeroTimelineNote(n,zeroCalDay());
     }else{
       var sch=schedule();
-      $('dhEyebrow').textContent=idx>=0?'Today · '+sch[idx].lbl:'Starts '+fmtShort(sch[0].start);
+      // the step's dates ride in their own span: a small phone on its side has room only for "Today" beside the chip
+      $('dhEyebrow').innerHTML=idx>=0?'Today<span class="dh-span">· '+esc(sch[idx].lbl)+'</span>':'Starts '+esc(fmtShort(sch[0].start));
       $('dhChip').innerHTML=c>cap?chip('over','Over cap'):c===cap?chip('atcap','At cap'):chip('under','Under cap');
       $('dhBig').innerHTML=c+'<small> of '+cap+'</small>';
       // pips: one per allowed hit, filled in the day's status; overs after
@@ -8287,7 +8290,7 @@
         :String(phase.sessionMax);
       $('dhStats').innerHTML=ds(Math.max(0,cap-c),'left today')+
         ds(sessTxt,phase.single?'session':'left in session')+
-        ds(siH?fmtTime(siH.last):'–','last hit');
+        ds(siH?dsTime(siH.last):'–','last hit');
       $('dhNote').textContent=c>cap?(dayHeldTheStep(todayKey)?'Over the cap — the schedule just adjusted: this step runs a day longer, zero moved a day back.':'Over the cap — recorded; the dates stayed where they were.'):c===cap?'At the cap. Done for today.':(cap-c)+' left · under is always fine.';
     }
     var sc=scoreToday();
@@ -9270,6 +9273,13 @@
   /* "2h 05m 34s", the seconds held back; once there is a day it leads and
      the seconds go — a clock that long is not read to the second */
   function pillTimerTxt(ms){
+    /* a press just before the hour is logged on the hour (pillSnap), so for
+       up to PILL_SNAP minutes the last dose is still ahead: count down to it
+       rather than sit at 0s, then count up from it */
+    if(ms<0){
+      var r=Math.ceil(-ms/1000),rm=Math.floor(r/60);
+      return '<i><small>in</small> '+(rm?rm+'<small>m</small> '+pad(r%60):r%60)+'<small>s</small></i>';
+    }
     var s=Math.max(0,Math.floor(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
     if(d)return d+'<small>d</small> '+h+'<small>h</small> '+pad(m)+'<small>m</small>';
     return (h?h+'<small>h</small> ':'')+(h||m?(h?pad(m):m)+'<small>m</small> ':'')+'<i>'+(h||m?pad(s%60):s%60)+'<small>s</small></i>';
