@@ -1,10 +1,13 @@
 /* Taper to Zero — offline cache.
    Bump CACHE on any deploy so installed phones pick up the new version. */
-var CACHE = 'ttz-v10.14.0';
+var CACHE = 'ttz-v10.15.3';
 var SHELL = './index.html';
 var ASSETS = [
   './index.html',
   './guide.html',
+  './theme.js',
+  './app.js',
+  './guide.js',
   './manifest.webmanifest',
   './fonts/fraunces.woff2',
   './fonts/fraunces-italic.woff2',
@@ -76,23 +79,37 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin) return; // let cross-origin through untouched
 
   var isNav = req.mode === 'navigate' || /\.html$/.test(url.pathname);
+  /* the app's scripts live beside the pages (so the Content-Security-Policy
+     can refuse inline script), and they must move in step with the markup:
+     network-first like a page, never served stale from cache-first */
+  var isCode = !isNav && /\.js$/.test(url.pathname);
 
-  if (isNav) {
+  if (isNav || isCode) {
     // network-first for pages, each cached under its OWN key — a guide
     // visit must never overwrite the app shell with guide markup
-    var key = /guide\.html$/.test(url.pathname) ? './guide.html' : SHELL;
+    var key = isCode ? '.' + url.pathname.slice(url.pathname.lastIndexOf('/'))
+      : /guide\.html$/.test(url.pathname) ? './guide.html' : SHELL;
     /* Network-first, but never wait on a dead connection with a good copy
        in hand: after 2.5s the cached page answers, and the fetch carries on
        in the background to refresh the cache for next time. */
+    /* 'no-cache' makes the browser ask the server (a cheap 304 when nothing
+       changed) instead of answering from its own HTTP cache. GitHub Pages
+       lets that cache keep a page for ten minutes, so a plain fetch right
+       after a deploy could hand back the OLD index.html, and put() would
+       then store it over the fresh copy the new worker had just cached:
+       the app needed a second reopen before the update showed. */
+    var fresh;
+    try { fresh = new Request(req, { cache: 'no-cache' }); } catch (err) { fresh = req; }
     var net =
-      fetch(req).then(function (res) {
+      fetch(fresh).then(function (res) {
         if (worthCaching(res)) { put(key, res); return res; }
         // reachable but wrong (portal, 404, redirect): prefer the last good copy
         return caches.match(key).then(function (hit) { return hit || res; });
       }).catch(function () {
         return caches.match(key).then(function (hit) {
           // never resolve to undefined — that surfaces as a network error page
-          return hit || caches.match(SHELL).then(function (shell) {
+          if (hit || isCode) return hit || new Response('', { status: 503, statusText: 'Offline' });
+          return caches.match(SHELL).then(function (shell) {
             return shell || new Response(
               '<!doctype html><meta charset="utf-8"><title>Offline</title>' +
               '<body style="font:16px system-ui;padding:2rem;color:#5b5140;background:#faf6ee">' +
