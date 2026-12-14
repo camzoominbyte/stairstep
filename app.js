@@ -1077,6 +1077,16 @@
      evening it belongs to, not tomorrow's cap. */
   var DAY_CUTOFF_H = 4;
   function pad(n){return ('0'+n).slice(-2);}
+  /* a buzz, only once the person has touched the page: a celebration drawn
+     on the first paint is not a press, and the browser refuses (and logs) a
+     vibration nobody's finger asked for */
+  function buzz(p){
+    try{
+      if(!navigator.vibrate)return;
+      if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return;
+      navigator.vibrate(p);
+    }catch(e){}
+  }
   /* 4am on the wall clock, not four absolute hours back: on a DST change the
      two differ by an hour, and the day rolled at 3am or 5am */
   function logicalAt(n){return new Date(n.getFullYear(),n.getMonth(),n.getDate(),n.getHours()-DAY_CUTOFF_H,n.getMinutes(),n.getSeconds());}
@@ -3024,6 +3034,7 @@
      taper: "Thu Jul 16 · Day 5 of 10 · zero Wed Jul 22 · 6 days"
      zero:  "Day 28 off · 44 clean · best run 28 · day 45 since zero" */
   function renderCountdown(){
+    if(noRecord()){$('countdown').textContent='No record on this phone yet';return;}
     var z=zeroDate(), wd=function(d){return WEEKDAYS[d.getDay()].slice(0,3)+' '+fmtShort(d);};
     if(isZeroEra){
       var n=daysFree();
@@ -5950,7 +5961,7 @@
         setTimeout(mdDone,1200);
       }
       setTimeout(function(){sparks(b,b);},400);
-      if(navigator.vibrate)navigator.vibrate([10,50,14]);
+      buzz([10,50,14]);
     }
   }
 
@@ -6328,7 +6339,7 @@
         save();
         urgeBankedUntil=Date.now()+9000;
         if(urgeTick){clearInterval(urgeTick);urgeTick=null;}
-        if(wasRunning){sparks(chip);if(navigator.vibrate)navigator.vibrate([15,60,15,60,25]);}
+        if(wasRunning){sparks(chip);buzz([15,60,15,60,25]);}
         renderUrge();
         if(!$('detailOverlay').hidden)renderXtras();
         return;
@@ -6364,7 +6375,7 @@
   }
   function notifOK(){return data.notifyWindows&&'Notification' in window&&Notification.permission==='granted';}
   function windowAlert(){
-    if(navigator.vibrate)navigator.vibrate([20,90,20,90,20]);
+    buzz([20,90,20,90,20]);
     var wrap=$('gapHero');
     if(wrap){wrap.classList.remove('flash');void wrap.offsetWidth;wrap.classList.add('flash');}
     if(!notifOK())return;
@@ -6455,7 +6466,8 @@
       }
       $('ghLbl').textContent='Since';
       $('stLast').hidden=false;
-      var since=Date.now()-last.getTime();
+      // a hit stamped ahead of the clock (the phone's time was set back) reads 0, never minus
+      var since=Math.max(0,Date.now()-last.getTime());
       var dh=thDurHTML(since);
       if(dh!==lastDH){lastDH=dh;$('ghSince').innerHTML=dh;}
       // seconds ride small beside the big units
@@ -7496,7 +7508,7 @@
     if(wasOpen)return;
     ov.hidden=false;ov.scrollTop=0;
     czReturnFocus=document.activeElement;
-    if(navigator.vibrate)navigator.vibrate(5);
+    buzz(5);
     // rAF for the smooth case, timeout as the guarantee (rAF pauses when hidden)
     requestAnimationFrame(function(){ov.classList.add('show');});
     setTimeout(function(){
@@ -7836,7 +7848,7 @@
     if(wasOpen)return;
     ov.hidden=false;ov.scrollTop=0;
     dpReturnFocus=document.activeElement;
-    if(navigator.vibrate)navigator.vibrate(5);
+    buzz(5);
     requestAnimationFrame(function(){ov.classList.add('show');});
     setTimeout(function(){
       ov.classList.add('show');
@@ -7858,7 +7870,7 @@
   function dpPage(dir){
     var ks=dpKeys(), i=ks.indexOf(dpKey), ni=dir==='left'?i+1:i-1;
     if(i<0||ni<0||ni>=ks.length)return;
-    if(navigator.vibrate)navigator.vibrate(4);
+    buzz(4);
     openDayPage(ks[ni],dir);
   }
   /* the editor's actions — same data-act contract, same save path as ever */
@@ -9796,7 +9808,7 @@
     // a dose pressed now lands on today — bring today back into view
     else{pillUI.panel=null;pillUI.view='day';pillUI.wk=0;pillUI.day=null;}
     save();renderPills(true);
-    if(navigator.vibrate)navigator.vibrate(8);
+    buzz(8);
     toast(esc(p.name)+(p.mg?' '+fmtMg(p.mg)+' mg':'')+' logged<small>'+pillWhenFull(Date.parse(iso))+'</small>','Undo',function(){pillDrop(id,Date.parse(iso));});
   }
   /* a press on a pill. Inside a spacing the person set themselves it asks
@@ -9872,16 +9884,32 @@
     var nt=new Date(day.getFullYear(),day.getMonth(),day.getDate(),h,+m[2]).getTime();
     var cur=new Date(pn.t);
     if(h===cur.getHours()&&+m[2]===cur.getMinutes())return;
+    /* the clock face has no date on it. Around midnight the time set is
+       taken across it when that is the near reading: 11:50 PM on a 12:20 AM
+       dose is the evening before, 12:10 AM on an 11:50 PM dose just after
+       midnight (where that has come). Only within NEAR of the dose — a time
+       further off stays on the dose's own date, as it always has. */
+    var NEAR=6*3600000;
+    var pv=new Date(day.getFullYear(),day.getMonth(),day.getDate()-1,h,+m[2]).getTime();
+    var nx=new Date(day.getFullYear(),day.getMonth(),day.getDate()+1,h,+m[2]).getTime();
+    if(pn.t-pv<=NEAR)nt=pv;
+    else if(nx-pn.t<=NEAR&&nx<=Date.now())nt=nx;
     if(nt>Date.now()){
       inp.value=pad(cur.getHours())+':'+pad(cur.getMinutes());
       toast('That time hasn’t come yet<small>A dose can only be moved to a time that has passed.</small>');
       return;
     }
     nt=pillFreeAt(pn.id,nt,i);
+    var moved=pillDay(nt)!==pillDay(pn.t);
     data.pills.log[i].t=new Date(nt).toISOString();pillSortLog();
     pn.t=nt;
     hideToast();   // its Undo was holding the old timestamp
-    save();renderPills();
+    save();
+    /* across midnight the dose belongs to another day: the box follows it
+       there, as a nudge does — once the field lets go, so the picker is not
+       closed under the thumb */
+    if(moved){var nd=pillDay(nt);pillUI.day=nd===pillTodayKey()?null:nd;pillUI.wk=0;}
+    renderPills();
   }
   function pillNudge(d){
     var pn=pillUI.panel;if(!pn||pn.kind!=='dose'||!isFinite(d))return;
@@ -10154,7 +10182,7 @@
       pillShFocus=document.activeElement;
       pillShOvf=document.body.style.overflow;document.body.style.overflow='hidden';
       ov.hidden=false;
-      if(navigator.vibrate)navigator.vibrate(5);
+      buzz(5);
       // rAF for the smooth case, timeout as the guarantee (rAF pauses when hidden)
       requestAnimationFrame(function(){ov.classList.add('show');});
       setTimeout(function(){ov.classList.add('show');},80);
@@ -10222,9 +10250,16 @@
   },true);
 
   function safe(fn){try{fn();}catch(e){try{console.error(e);}catch(e2){}}}
+  /* a phone with no days on it has no record: a fresh install, or storage
+     wiped with no snapshot to fall back on. The schedule still walks from
+     TAPER_START, so without this Today would celebrate a clean streak that
+     nothing on the phone backs up. Any logged day — even one at zero —
+     is a record, and the app shows it as always. */
+  function noRecord(){return !Object.keys(data.days).length;}
   function renderAll(){
     rcClear();
     computeToday();
+    document.body.classList.toggle('no-record',noRecord());
     markSeenToday();   // witness today for the ladder before anything reads it
     safe(applyEra);
     [renderCountdown,renderStairs,renderPhases,renderTodayPlan,renderSchedCtl,renderSchedStrip,
@@ -10284,7 +10319,7 @@
       if(hintT){clearTimeout(hintT);hintT=null;label.textContent=idleTxt;}
       btn.classList.remove('idle');btn.classList.add('holding');
       fitRing();
-      if(navigator.vibrate)navigator.vibrate(5);
+      buzz(5);
       t0=performance.now()-(headStart||0);
       // the timer owns completion; rAF only paints the ring
       doneT=setTimeout(complete,Math.max(0,HOLD-(headStart||0)));
@@ -10317,7 +10352,7 @@
       btn.classList.remove('holding');btn.classList.add('logged');
       setProg(1);
       logHit(pen);
-      if(navigator.vibrate)navigator.vibrate(10);
+      buzz(10);
       label.textContent=isZeroEra?'Logged':'Logged · '+(countOf(todayKey)||0)+' of '+cap;
       setTimeout(function(){
         btn.classList.remove('logged');
@@ -10622,7 +10657,7 @@
     e[k]=v;
     save();renderCheckin();
     if(!was&&ckComplete(e)){
-      if(navigator.vibrate)navigator.vibrate([10,50,14]);
+      buzz([10,50,14]);
       setTimeout(function(){sparks($('checkinCard'),$('checkinCard'));},250);
     }
     if(!$('detailOverlay').hidden)renderXtras();
@@ -10727,7 +10762,7 @@
       r.completedAt=r.completedAt||new Date().toISOString();
       r.completedFor=todayKey; // which eve it was done for — zero can move
       if(!wasDone){
-        if(navigator.vibrate)navigator.vibrate([15,60,15,60,25]);
+        buzz([15,60,15,60,25]);
         setTimeout(function(){sparks($('ritualCard'),$('ritualCard'));},300);
       }
     }else if(r.completedAt){
@@ -10846,6 +10881,9 @@
                in its name) takes the doses, on the board or off it; one
                that isn't there is made — on the board unless `off`
        doses : "MM-DD" → ["HHMM v7.5 c p*2", …], on the phone's own clock.
+               A key can carry its own year instead, "YYYY-MM-DD", so one
+               paste can run across New Year; `year` is then needed only for
+               the keys that don't (and not at all when none are short).
                A token is a pill's key and then its mg. A bare key is one
                pill and `*n` is n of them: logged at n × the mg that pill
                is set to on this phone, and with no mg where it has none —
@@ -10860,7 +10898,8 @@
   function pillHistRead(d){
     if(!d||typeof d!=='object'||d.ttzPills!==1)return null;
     var y=d.year,defs=Object.create(null),doses=[],k;
-    if(typeof y!=='number'||y%1||y<2000||y>2100)return null;
+    function yOk(v){return typeof v==='number'&&v%1===0&&v>=2000&&v<=2100;}
+    if(y!==undefined&&!yOk(y))return null;
     if(!d.pills||typeof d.pills!=='object'||d.pills instanceof Array)return null;
     if(!d.doses||typeof d.doses!=='object'||d.doses instanceof Array)return null;
     for(k in d.pills){
@@ -10876,14 +10915,16 @@
       defs[k]=def;
     }
     for(k in d.doses){
-      var md=/^(\d\d)-(\d\d)$/.exec(k),rows=d.doses[k];
+      var md=/^(?:(\d{4})-)?(\d\d)-(\d\d)$/.exec(k),rows=d.doses[k];
       if(!md||!(rows instanceof Array))return null;
+      var ky=md[1]?+md[1]:y;
+      if(!yOk(ky))return null;   // a short key with no year to go with it
       for(var i=0;i<rows.length;i++){
         var m=typeof rows[i]==='string'?/^(\d\d)(\d\d)((?: [a-z]+(?:\d+(?:\.\d+)?)?(?:\*\d+)?)+)$/.exec(rows[i]):null;
         if(!m)return null;
-        var at=new Date(y,+md[1]-1,+md[2],+m[1],+m[2]);
+        var at=new Date(ky,+md[2]-1,+md[3],+m[1],+m[2]);
         // Nov 31 or 24:60 would roll over into some other day — not a time anyone wrote down
-        if(at.getMonth()!==+md[1]-1||at.getDate()!==+md[2]||at.getHours()!==+m[1]||at.getMinutes()!==+m[2])return null;
+        if(at.getMonth()!==+md[2]-1||at.getDate()!==+md[3]||at.getHours()!==+m[1]||at.getMinutes()!==+m[2])return null;
         var toks=m[3].slice(1).split(' ');
         for(var j=0;j<toks.length;j++){
           var tk=/^([a-z]+)(\d+(?:\.\d+)?)?(?:\*(\d+))?$/.exec(toks[j]);
@@ -10977,6 +11018,33 @@
       (off.length?' In the record but off the board: '+off.join(', ')+'.':'')+
       (stOk?' (“Undo the last restore” takes them back out.)':STASH_NO),'ok');
   }
+  /* The question before a backup replaces everything says what it would
+     replace, and with what: the days and hits and doses in the paste beside
+     the ones on the phone, and how much of the paste is damaged. A wrong
+     paste — an old copy from Notes, half a backup, something that only
+     looks like one — shows itself here, before it lands. Counted on a
+     throwaway copy, so the real import repairs exactly as before. */
+  function importAsk(raw,d){
+    function tally(x){
+      var ks=Object.keys(x.days).sort(),h=0;
+      ks.forEach(function(k){var e=x.days[k];h+=((e&&e.hits)?e.hits.length:0)+((e&&e.adj)||0);});
+      var lg=x.pills&&x.pills.log instanceof Array?x.pills.log.length:0;
+      return {n:ks.length,h:h,p:lg,a:ks[0],b:ks[ks.length-1]};
+    }
+    function line(t){
+      return t.n+' day'+(t.n===1?'':'s')+(t.n?' ('+fmtShort(dateOf(t.a))+(t.a!==t.b?' – '+fmtShort(dateOf(t.b)):'')+')':'')+
+        ', '+t.h+' hit'+(t.h===1?'':'s')+', '+t.p+' pill dose'+(t.p===1?'':'s');
+    }
+    var all=Object.keys(d.days).length,probe=JSON.parse(raw),rp=repairDays(probe);
+    var B=tally(probe),P=tally(data),bad=rp.dropped+rp.fixed,warn='';
+    if(!B.h&&!B.p&&(P.h||P.p))warn='⚠ This backup holds no hits and no doses. Replacing would leave this phone with none of its own.\n\n';
+    else if(bad&&bad*2>=all)warn='⚠ '+bad+' of the '+all+' days in this backup are damaged — it may not be a real backup.\n\n';
+    return warn+'Replace everything on this phone with the pasted backup?\n\n'+
+      'The backup: '+line(B)+'.\n'+
+      'This phone now: '+line(P)+'.'+
+      (bad&&!warn?'\n\n'+bad+' damaged day'+(bad===1?'':'s')+' in it would be dropped or repaired.':'')+
+      '\n\nWhat is here now is stashed first — “Undo the last restore” puts it back.';
+  }
   $('btnImport').addEventListener('click',function(){
     var raw=$('dataBox').value.trim();
     if(!raw){setDataMsg('Paste a backup into the box first.','err');return;}
@@ -10986,7 +11054,7 @@
     try{
       var d=JSON.parse(raw);
       if(!validShape(d))throw new Error('bad');
-      if(!confirm('Replace everything on this device with the pasted backup?'))return;
+      if(!confirm(importAsk(raw,d)))return;
       // stash what's being replaced, so a wrong import is recoverable
       var stOk=stashCurrent();
       var rep=repairDays(d);
@@ -11078,7 +11146,7 @@
     var b=ev.target.closest('.pseg-b');
     if(!b)return;
     setPlanPane(b.dataset.pane);
-    if(navigator.vibrate)navigator.vibrate(3);
+    buzz(3);
   });
   /* The dot, and the empty state. Between them they answer the two questions a
      person has about this pane without opening it: is there anything here, and
@@ -11259,7 +11327,7 @@
       }else apply();
       if(!first){
         staggerView(v);
-        if(navigator.vibrate)navigator.vibrate(4);
+        buzz(4);
       }
       // now that the view has a width, put the strips on today
       if(v==='plan')setTimeout(function(){try{centreStrips();}catch(e){}},0);
@@ -11268,6 +11336,14 @@
       t.addEventListener('click',function(){setView(t.dataset.view);});
     });
     $('moreBtn').addEventListener('click',function(){setView('more');});
+    // "Restore a backup" on an empty phone: straight to the box to paste into
+    document.addEventListener('click',function(ev){
+      var b=ev.target.closest&&ev.target.closest('[data-nr="restore"]');if(!b)return;
+      setView('more');
+      var bd=$('backupDetails');if(bd)bd.open=true;
+      var box=$('dataBox');
+      if(box)setTimeout(function(){box.scrollIntoView({block:'center'});box.focus();},60);
+    });
     // center "+": jump to today and spotlight the hold-to-log button —
     // logging itself keeps its hold friction on purpose
     $('tabLog').addEventListener('click',function(){
@@ -11424,7 +11500,7 @@
   attachOverlayGestures($('czOverlay'),$('czBody'),function(dir){
     var i=CZ_ORDER.indexOf(czKey),ni=dir==='left'?i+1:i-1;
     if(ni>=0&&ni<CZ_ORDER.length){
-      if(navigator.vibrate)navigator.vibrate(4);
+      buzz(4);
       openChartZoom(CZ_ORDER[ni],dir);
     }
   },closeChartZoom);
@@ -11532,7 +11608,7 @@
     else if(Date.now()-data.urgeStart>=URGE_MS){data.urgeStart=null;}
     else if(confirm('Cancel the 20-minute timer?')){data.urgeStart=null;}
     else{return;}
-    if(navigator.vibrate)navigator.vibrate(5);
+    buzz(5);
     save();renderUrge();renderDash();
   });
   if(dashMQ.addEventListener)dashMQ.addEventListener('change',function(){renderAll();});
