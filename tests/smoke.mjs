@@ -122,6 +122,37 @@ for (const run of RUNS) {
   }
   await openFolds('vPills'); await check('Pills, folds open');
 
+  // the Valium plan, set up from nothing with made-up numbers
+  await press('.tab[data-view="pcal"]'); await check('Pills plan, setup');
+  await press('[data-pl="start"][data-pace="quick"]'); await check('Pills plan, setup left empty');
+  if (await page.evaluate(() => !!JSON.parse(localStorage.getItem('ttz2')).pills.plan)) fail('an empty setup made a plan');
+  const smoking = () => page.evaluate(() => { const d = JSON.parse(localStorage.getItem('ttz2')); delete d.pills; delete d._ts; return JSON.stringify(d); });
+  const plan = () => page.evaluate(() => JSON.parse(localStorage.getItem('ttz2')).pills.plan);
+  const before = await smoking();
+  await page.fill('#ps-d', await page.evaluate(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }));
+  await page.fill('#ps-mg', '8'); await page.fill('#ps-st', '2'); await check('Pills plan, setup filled in');
+  await press('[data-pl="start"][data-pace="quick"]'); await check('Pills plan');
+  const p0 = await plan();
+  if (!p0 || p0.cuts.map(c => c.mg).join() !== '8,6,4,2,0') fail('plan is ' + JSON.stringify(p0));
+  await press('#ph-7'); await check('Pills plan, stayed a week');
+  const p1 = await plan(), gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  if (p0 && !p1.cuts.every((c, i) => gap(p0.cuts[i].d, c.d) === 7)) fail('staying a week did not move every cut 7 days');
+  await press('#toastAct');
+  if (JSON.stringify(await plan()) !== JSON.stringify(p0)) fail('Undo did not put the plan back');
+  await press('#pe-nm'); await press('.ppl-d.now'); await press('.ppl-day [data-f="rough"]'); await check('Pills plan, today open and rough');
+  await press('#pm-n'); await check('Pills plan, next month');
+  await press('#pp-steady'); await check('Pills plan, steadier');
+  await press('.tab[data-view="pprog"]'); await check('Pills progress');
+  await press('.tab[data-view="plearn"]'); await openFolds('vPlearn'); await check('Pills research');
+  if (await smoking() !== before) fail('using the pills side changed the smoking record');
+  if (await page.evaluate(() => document.body.dataset.side) !== 'pills') fail('not on the pills side');
+  await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(300); await check('Pills, landscape');
+  if (await page.evaluate(() => document.querySelector('#dash').getClientRects().length)) fail('the smoking cockpit shows on the pills side');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('#sideSeg [data-s="smoke"]');
+  if (await page.evaluate(() => document.body.dataset.view + document.body.dataset.side) !== 'todaysmoke') fail('the switch did not go to Smoking today');
+  await press('.tab[data-view="learn"]'); await openFolds('vLearn'); await check('Smoking research');
+
   await press('.tab[data-view="journey"]'); await openFolds('vJourney'); await check('Journey');
 
   await press('.tab[data-view="plan"]');
@@ -129,7 +160,7 @@ for (const run of RUNS) {
     if (await press(`.pseg-b[data-pane="${pane}"]`)) { await openFolds('vPlan'); await check(`Plan, ${pane}`); }
   }
 
-  await press('#moreBtn'); await openFolds('vMore'); await check('More');
+  await press('#moreBtn'); await openFolds('vMore'); await check('Backup');
 
   // let two minutes pass with the app open, so the 30s tick runs
   await press('.tab[data-view="today"]');
