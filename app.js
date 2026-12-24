@@ -11286,7 +11286,8 @@
                "×½" — an mg is never made up for a dose
      All or nothing: one line that can't be read turns the whole paste away.
      A dose within 15 minutes of one already logged for the same pill is
-     taken to be that dose and left out, so pasting twice adds nothing, and
+     taken to be that dose and left out, so pasting twice adds nothing; two
+     of one pill in the paste itself are two doses, however close. And
      a time that hasn't come yet is left out too. It is deliberately not
      shaped like a backup (no `days`), so a copy of the app from before this
      can't take it for one and offer to replace everything with it. */
@@ -11357,10 +11358,10 @@
       var r=res[x.key];
       if(!r){
         var p=pillHistFind(H.defs[x.key]);
-        r=res[x.key]={def:H.defs[x.key],pill:p,id:p?p.id:'',had:p?pillTimes(p.id):[],put:Object.create(null),n:0};
+        r=res[x.key]={def:H.defs[x.key],pill:p,id:p?p.id:'',had:p?pillTimes(p.id):[],n:0};
       }
-      if(r.put[x.t]||r.had.some(function(u){return Math.abs(u-x.t)<=PILL_HIST_SAME;})){P.dup++;return;}
-      r.put[x.t]=1;
+      // only against what was here before: two in the paste, however close, are two
+      if(r.had.some(function(u){return Math.abs(u-x.t)<=PILL_HIST_SAME;})){P.dup++;return;}
       if(!r.pill&&!r.n)P.make.push(r);
       r.n++;
       var mg=x.mg?x.mg*x.n:r.pill&&r.pill.mg?r.pill.mg*x.n:0;
@@ -11380,8 +11381,14 @@
       data.pills.list.push(p);
       r.id=id;
     });
+    var used=Object.create(null);
+    data.pills.log.forEach(function(x){used[x.id+'@'+Date.parse(x.t)]=1;});
     P.add.forEach(function(x){
-      var e={id:x.r.id,t:new Date(x.t).toISOString()};
+      // the same pill twice at one minute: the second goes a second on, as a press does
+      var at=x.t,id=x.r.id;
+      while(used[id+'@'+at])at+=1000;
+      used[id+'@'+at]=1;
+      var e={id:id,t:new Date(at).toISOString()};
       if(x.mg)e.mg=x.mg;else if(x.n!==1)e.n=x.n;
       data.pills.log.push(e);
     });

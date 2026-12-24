@@ -235,6 +235,11 @@ for (const run of RUNS) {
     if (await got() !== '*2,*0.5,*0.333,,5mg') fail('a backup and restore left ' + await got());
     m = await imp(paste);
     if (!/^Nothing to add/.test(m) || (await log()).length !== n0 + 6) fail('pasting the same history twice: ' + m);
+    // the same pill minutes apart, or twice at one minute, inside one paste: every one is a dose
+    const near = JSON.stringify({ ttzPills: 1, pills: { z: { id: 'zz-test', name: 'Zztest' } }, doses: { '2026-12-06': ['0900 z10', '0905 z10', '1000 z5 z5'] } });
+    m = await imp(near); l = await log();
+    if (l.length !== n0 + 10 || new Set(l.map(x => x.id + x.t)).size !== l.length) fail(`doses close together in a paste: ${l.length - n0 - 6} of 4 added: ${m}`);
+    m = await imp(near); if (!/^Nothing to add/.test(m) || (await log()).length !== n0 + 10) fail('doses close together, pasted twice: ' + m);
   }
 
   // let two minutes pass with the app open, so the 30s tick runs
