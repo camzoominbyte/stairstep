@@ -1362,6 +1362,8 @@
     }).map(function(x){
       var o={id:x.id,t:new Date(Date.parse(x.t)).toISOString()},m=Number(x.mg);
       if(x.mg!==undefined&&isFinite(m)&&m>0&&m<=100000)o.mg=m;
+      // how many were taken, kept only where there is no mg to say it (pillHistPlan)
+      else{var c=+Number(x.n).toFixed(3);if(c>0&&c<=20&&c!==1)o.n=c;}
       return o;
     });
     d.pills.log.sort(function(a,b){return a.t<b.t?-1:a.t>b.t?1:0;});
@@ -9160,6 +9162,8 @@
     return l;
   }
   function fmtMg(v){return String(+(+v).toFixed(3));}
+  // how many of a pill one dose with no mg was: "×2", "×½"; nothing for a plain one
+  function pillCountTxt(x){return x.mg||!x.n?'':'×'+(x.n===0.5?'½':fmtMg(x.n));}
   // what the pill is at: its mg, or a dose typed in before there was an mg
   function pillDoseTxt(p){return p.mg?fmtMg(p.mg)+' mg':(p.dose||'');}
   // the built-in pill this one is — by id, or by a name typed in by hand
@@ -9261,7 +9265,7 @@
       if(k>last)return;
       var d=by[k];
       if(!d){d=by[k]=Object.create(null);d.n=0;}
-      (d[x.id]||(d[x.id]=[])).push({t:t,mg:x.mg});d.n++;
+      (d[x.id]||(d[x.id]=[])).push({t:t,mg:x.mg,n:x.n});d.n++;
     });
     return {by:by,older:older};
   }
@@ -9508,7 +9512,7 @@
   }
   function pillDayBoxHTML(day,live){
     var list=[],id;
-    for(id in day)if(id!=='n')day[id].forEach(function(x){list.push({id:id,t:x.t,mg:x.mg});});
+    for(id in day)if(id!=='n')day[id].forEach(function(x){list.push({id:id,t:x.t,mg:x.mg,n:x.n});});
     if(!list.length)return '<p class="px-none">'+(live?'Nothing logged yet today. Press a pill below and it lands here.':'Nothing logged this day. Press a pill below to add one.')+'</p>';
     list.sort(function(a,b){return a.t-b.t;});
     var pn=pillUI.panel,tp=pillTimerPill(),groups=[],was=null,goal=tp?pillGoalH(tp)*3600000:0;
@@ -9528,13 +9532,13 @@
       g.items.sort(function(a,b){return pillRank(a.p)-pillRank(b.p)||a.t-b.t;});
       var lead='',chips='',open='';
       g.items.forEach(function(x){
-        var sel=!!pn&&pn.kind==='dose'&&pn.id===x.id&&pn.t===x.t,fresh=x.t===pillNewT&&x.id===pillNewId,v=!!tp&&tp.id===x.id;
+        var sel=!!pn&&pn.kind==='dose'&&pn.id===x.id&&pn.t===x.t,fresh=x.t===pillNewT&&x.id===pillNewId,v=!!tp&&tp.id===x.id,ct=pillCountTxt(x);
         var h='<button class="px-it '+(v?'v':'c')+(sel?' sel':'')+(fresh?' new':'')+'" style="--c:var(--pc-'+pillHue(x.p)+')" data-pact="dose" data-id="'+esc(x.id)+'" data-t="'+x.t+
-            '" aria-expanded="'+(sel?'true':'false')+'" aria-label="'+esc(x.p.name)+(x.mg?' '+fmtMg(x.mg)+' mg':'')+', '+esc(pillWhenFull(x.t))+
+            '" aria-expanded="'+(sel?'true':'false')+'" aria-label="'+esc(x.p.name)+(x.mg?' '+fmtMg(x.mg)+' mg':ct?' '+ct:'')+', '+esc(pillWhenFull(x.t))+
             (x.gap?', '+fmtDur(x.gap)+' after the '+esc(x.p.name)+' before'+(x.gap>=goal?' (goal reached)':''):'')+'. Press to change its time or mg.">'+
           pillDot(x.p)+'<b>'+esc(x.p.name)+'</b>'+
           (x.gap?'<span class="px-gp'+(x.gap>=goal?' ok':'')+'">'+icon('timer')+fmtDur(x.gap)+'</span>':'')+
-          (v||x.mg?'<span class="px-em">'+(x.mg?fmtMg(x.mg)+'<small>mg</small>':'')+'</span>':'')+(v?icon('chev'):'')+'</button>';
+          (v||x.mg||ct?'<span class="px-em">'+(x.mg?fmtMg(x.mg)+'<small>mg</small>':ct)+'</span>':'')+(v?icon('chev'):'')+'</button>';
         if(v)lead+=h;else chips+=h;
         if(sel)open=pillDoseHTML(x.id,x.t);
       });
@@ -9894,15 +9898,16 @@
       save();renderPills(true);
     });
   }
-  // puts right the mg one logged dose was taken at (0 clears it)
+  // puts right the mg one logged dose was taken at (0 clears it); an mg says it all, so a count goes
   function pillDoseMg(id,t,v){
     var p=pillOf(id),k=pillIndex(id,t),e=k>=0?data.pills.log[k]:null;
     if(!p||!e||!isFinite(v)||v<0||(e.mg||0)===v)return;
-    var was=e.mg;
-    if(v)e.mg=v;else delete e.mg;
+    var was=e.mg,cnt=e.n;
+    if(v){e.mg=v;delete e.n;}else delete e.mg;
     save();renderPills(true);
     toast(esc(p.name)+' at '+fmtTime(new Date(t))+'<small>'+(v?'Logged as '+fmtMg(v)+' mg':'No mg on this dose')+'</small>','Undo',function(){
       if(was)e.mg=was;else delete e.mg;
+      if(cnt)e.n=cnt;
       save();renderPills(true);
     });
   }
@@ -10188,10 +10193,14 @@
     for(var i=0;i<P.cuts.length;i++)if(P.cuts[i].d>=t)return i;
     return -1;
   }
-  // how many of the cuts still ahead go past the ceiling (coming off the last step always does)
+  // the cuts still ahead; a first dose that isn't lower is where the plan starts (planRise), not one of them
+  function planAhead(cuts,from){
+    var t=pillTodayKey(),i0=planRise({cuts:cuts,from:from})?1:0;
+    return cuts.filter(function(c,i){return i>=i0&&c.d>=t;});
+  }
+  // how many of those go past the ceiling (coming off the last step always does)
   function planOver(cuts,from){
-    var t=pillTodayKey();
-    return cuts.filter(function(c,i){return c.d>=t&&planDrop(cuts,from,i)>PLAN_MAX;});
+    return planAhead(cuts,from).filter(function(c){return planDrop(cuts,from,cuts.indexOf(c))>PLAN_MAX;});
   }
   // days in a row up to k at the dose planned for k, since the cut that set it
   function planHeld(P,k){
@@ -10266,7 +10275,7 @@
       var D=planDraft();if(D.err)return pace==='steady'?'2 to 4 weeks between cuts':'5 days to 2 weeks between cuts';
       cuts=planMake(D.d,D.mg,D.st,pace);from=planFrom(D);
     }
-    var ov=planOver(cuts,from).length,n=cuts.filter(function(c){return c.d>=pillTodayKey();}).length;
+    var ov=planOver(cuts,from).length,n=planAhead(cuts,from).length;
     return 'Zero on '+fmtShort(dateOf(cuts[cuts.length-1].d))+(n?'<br>'+ov+' of '+n+' cuts past '+PLAN_MAX+'%':'');
   }
   function planFrom(D){var b=planBase(pillTodayKey());return b!==null?b:mgR(D.mg+D.st);}
@@ -10328,7 +10337,7 @@
     return h+'</div>';
   }
   function planCutsHTML(P){
-    var ov=planOver(P.cuts,P.from),t=pillTodayKey(),n=P.cuts.filter(function(c){return c.d>=t;}).length;
+    var ov=planOver(P.cuts,P.from),t=pillTodayKey(),n=planAhead(P.cuts,P.from).length;
     return '<section class="card ppl-c"><h2 class="ppl-h">Pace and cut sizes</h2>'+
       '<div class="ppl-pace">'+planPaceBtn('quick','pace',P.pace==='quick')+planPaceBtn('steady','pace',P.pace==='steady')+'</div>'+
       (ov.length?'<p class="ppl-hot">'+(n===1?'The last cut goes':ov.length+' of the '+n+' cuts ahead go'+(ov.length===1?'es':''))+' past the guideline’s two-week limit. Get your doctor’s okay before '+fmtShort(dateOf(ov[0].d))+'.</p>':'')+
@@ -11270,9 +11279,11 @@
                paste can run across New Year; `year` is then needed only for
                the keys that don't (and not at all when none are short).
                A token is a pill's key and then its mg. A bare key is one
-               pill and `*n` is n of them: logged at n × the mg that pill
-               is set to on this phone, and with no mg where it has none —
-               an mg is never made up for a dose
+               pill and `*n` is n of them, a part of one too ("c*0.5", up
+               to 3 decimals, over 0 and at most 20): logged at n × the mg
+               that pill is set to on this phone. Where it has none the
+               dose has no mg and keeps the count as `n`, shown as "×2" or
+               "×½" — an mg is never made up for a dose
      All or nothing: one line that can't be read turns the whole paste away.
      A dose within 15 minutes of one already logged for the same pill is
      taken to be that dose and left out, so pasting twice adds nothing, and
@@ -11305,16 +11316,16 @@
       var ky=md[1]?+md[1]:y;
       if(!yOk(ky))return null;   // a short key with no year to go with it
       for(var i=0;i<rows.length;i++){
-        var m=typeof rows[i]==='string'?/^(\d\d)(\d\d)((?: [a-z]+(?:\d+(?:\.\d+)?)?(?:\*\d+)?)+)$/.exec(rows[i]):null;
+        var m=typeof rows[i]==='string'?/^(\d\d)(\d\d)((?: [a-z]+(?:\d+(?:\.\d+)?)?(?:\*\d+(?:\.\d{1,3})?)?)+)$/.exec(rows[i]):null;
         if(!m)return null;
         var at=new Date(ky,+md[2]-1,+md[3],+m[1],+m[2]);
         // Nov 31 or 24:60 would roll over into some other day — not a time anyone wrote down
         if(at.getMonth()!==+md[2]-1||at.getDate()!==+md[3]||at.getHours()!==+m[1]||at.getMinutes()!==+m[2])return null;
         var toks=m[3].slice(1).split(' ');
         for(var j=0;j<toks.length;j++){
-          var tk=/^([a-z]+)(\d+(?:\.\d+)?)?(?:\*(\d+))?$/.exec(toks[j]);
+          var tk=/^([a-z]+)(\d+(?:\.\d+)?)?(?:\*(\d+(?:\.\d{1,3})?))?$/.exec(toks[j]);
           var mg=tk[2]?+tk[2]:0,n=tk[3]?+tk[3]:1;
-          if(!defs[tk[1]]||(tk[2]&&!(mg>0&&mg<=100000))||n<1||n>20)return null;
+          if(!defs[tk[1]]||(tk[2]&&!(mg>0&&mg<=100000))||!(n>0&&n<=20))return null;
           doses.push({t:at.getTime(),key:tk[1],mg:mg,n:n});
         }
       }
@@ -11353,7 +11364,7 @@
       if(!r.pill&&!r.n)P.make.push(r);
       r.n++;
       var mg=x.mg?x.mg*x.n:r.pill&&r.pill.mg?r.pill.mg*x.n:0;
-      P.add.push({r:r,t:x.t,mg:mg});
+      P.add.push({r:r,t:x.t,mg:+mg.toFixed(3),n:x.n});
       if(!P.from||x.t<P.from)P.from=x.t;
       if(x.t>P.to)P.to=x.t;
     });
@@ -11371,7 +11382,7 @@
     });
     P.add.forEach(function(x){
       var e={id:x.r.id,t:new Date(x.t).toISOString()};
-      if(x.mg)e.mg=+x.mg.toFixed(3);
+      if(x.mg)e.mg=x.mg;else if(x.n!==1)e.n=x.n;
       data.pills.log.push(e);
     });
     pillSortLog();

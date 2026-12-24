@@ -77,7 +77,8 @@ for (const run of RUNS) {
   const fail = msg => failures.push(`[${run.name}] ${where}: ${msg}`);
   page.on('console', m => { if (m.type() === 'error' && !NOISE.some(re => re.test(m.text()))) fail('console error: ' + m.text()); });
   page.on('pageerror', e => fail('uncaught exception: ' + e.message));
-  page.on('dialog', d => { fail('unexpected dialog: ' + d.message().slice(0, 160)); d.dismiss(); });
+  let yes = null; // the start of a question the test means to say yes to
+  page.on('dialog', d => { if (yes && d.message().startsWith(yes)) { d.accept(); return; } fail('unexpected dialog: ' + d.message().slice(0, 160)); d.dismiss(); });
   await page.clock.install({ time: new Date(run.at).getTime() });
   await page.addInitScript(fx => {
     if (sessionStorage.getItem('smoke-seeded')) return;
@@ -144,6 +145,13 @@ for (const run of RUNS) {
     await check('Pills plan, double check');
     await press('[data-pl="start"][data-pace="quick"]');
   }
+  // the start is not one of the cuts: with nothing below it but the way down, every cut counts but the first
+  if (base !== null) {
+    const pace = await page.evaluate(() => document.querySelector('#planHost .ppl-pace').textContent);
+    const ahead = /of the (\d+) cuts ahead/.exec(await page.evaluate(() => document.querySelector('#planHost').textContent));
+    if ((pace.match(/of 4 cuts past/g) || []).length !== 2) fail('the pace buttons count the start as a cut: ' + pace);
+    if (!ahead || ahead[1] !== '4') fail('"cuts ahead" counts the start: ' + (ahead && ahead[0]));
+  }
   const pr = await plan(), want = base !== null ? '100,75,50,25,0' : '100,50,0';
   if (!pr || pr.cuts.map(c => c.mg).join() !== want) fail('the plan after the double check is ' + JSON.stringify(pr));
   const said = await page.evaluate(() => document.querySelector('#planHost').textContent);
@@ -183,6 +191,51 @@ for (const run of RUNS) {
   }
 
   await press('#moreBtn'); await openFolds('vMore'); await check('Backup');
+
+  // a pasted pill history, made-up doses: parts of a pill, and counts with no mg
+  if (run === RUNS[0]) {
+    const paste = JSON.stringify({ ttzPills: 1, pills: { c: { id: 'rx-clonidine', name: 'Clonidine' }, z: { id: 'zz-test', name: 'Zztest', k: 's' } },
+      doses: { '2026-12-07': ['1000 c*0.5 z*2', '1100 z*0.5', '1200 z*0.333', '1300 z', '1400 z10*0.5'] } });
+    const imp = async txt => { await page.fill('#dataBox', txt); yes = 'Add '; await press('#btnImport'); yes = null; return page.evaluate(() => document.querySelector('#dataMsg').textContent); };
+    const log = () => page.evaluate(() => JSON.parse(localStorage.getItem('ttz2')).pills.log);
+    const got = async () => (await log()).filter(x => x.id === 'zz-test').map(x => (x.mg ? x.mg + 'mg' : '') + (x.n ? '*' + x.n : '')).join();
+    const n0 = (await log()).length;
+    for (const bad of ['z*0', 'z*0.0', 'z*20.5', 'z*0.1234', 'z*.5']) {
+      const m = await imp(JSON.stringify({ ttzPills: 1, pills: { z: { name: 'Zztest' } }, doses: { '2026-12-07': ['1000 ' + bad] } }));
+      if (!/can’t be read/.test(m) || (await log()).length !== n0) fail(`"${bad}" was not turned away: ${m}`);
+    }
+    where = 'Pasted pill history';
+    let m = await imp(paste), l = await log();
+    if (l.length !== n0 + 6) fail(`the paste added ${l.length - n0} doses, not 6: ${m}`);
+    if (!l.some(x => x.id === 'rx-clonidine' && x.t === '2026-12-07T17:00:00.000Z' && x.mg === 0.05 && x.n === undefined)) fail('half a 0.1 mg pill is not 0.05 mg');
+    if (await got() !== '*2,*0.5,*0.333,,5mg') fail('the counts came in as ' + await got());
+    await page.reload(); await page.waitForTimeout(500);
+    if (await got() !== '*2,*0.5,*0.333,,5mg') fail('after a reload the counts are ' + await got());
+    await press('.tab[data-view="pills"]'); await press('#pillBoard [data-pact="day"][data-k="2026-12-07"]'); await check('Pills, a day with counts');
+    const chips = () => page.evaluate(() => [...document.querySelectorAll('#pillBoard [data-pact="dose"][data-id="zz-test"]')].map(e => {
+      const f = e.querySelector('.px-em'), a = /^Zztest(.*?), /.exec(e.getAttribute('aria-label'));
+      return (f ? f.textContent : '') + '|' + (a ? a[1].trim() : '?');
+    }).join());
+    const shown = '×2|×2,×½|×½,×0.333|×0.333,|,5mg|5 mg';
+    if (await chips() !== shown) fail('the counts show as ' + await chips());
+    // an mg set on a dose takes its count away, and Undo puts it back
+    await press('#pillBoard [data-pact="dose"][data-id="zz-test"]'); await press('#pillBoard [data-pact="dosemg"]');
+    await page.waitForTimeout(400);
+    await press('#pillShP [data-psh="inc"]'); await check('Pills, mg sheet over a count');
+    await press('#pillShP [data-psh="save"]');
+    const mgd = await got();
+    if (!/^[\d.]+mg,\*0\.5,/.test(mgd)) fail('an mg set on a counted dose left ' + mgd);
+    await press('#toastAct');
+    if (await got() !== '*2,*0.5,*0.333,,5mg') fail('Undo of the mg left ' + await got());
+    if (await chips() !== shown) fail('after Undo the counts show as ' + await chips());
+    // out as a backup and back in again
+    const back = await page.evaluate(() => localStorage.getItem('ttz2'));
+    await press('#moreBtn');
+    yes = 'Replace everything'; await page.fill('#dataBox', back); await press('#btnImport'); yes = null;
+    if (await got() !== '*2,*0.5,*0.333,,5mg') fail('a backup and restore left ' + await got());
+    m = await imp(paste);
+    if (!/^Nothing to add/.test(m) || (await log()).length !== n0 + 6) fail('pasting the same history twice: ' + m);
+  }
 
   // let two minutes pass with the app open, so the 30s tick runs
   await press('.tab[data-view="today"]');
