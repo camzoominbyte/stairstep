@@ -10224,9 +10224,13 @@
         (c.mg?' Tap − or + to fit your pills.':'')+'</p>'+
       (pc>PLAN_MAX?'<p class="ppl-hot">'+(c.mg?'That is '+pc+'% down in two weeks, past the guideline’s '+PLAN_MAX+'%.':'This is the last step off.')+' Get your doctor’s okay first.</p>':'');
   }
+  /* a first dose no lower than the one before it is where the plan starts,
+     not a cut, and is never called one */
+  function planRise(P){var c=P.cuts[0];return c.mg>=planLevel([],P.from,addKey(c.d,-1));}
   function planTip(P,t,i){
     var mg=planAt(t),dn=planHeld(P,t),c=P.cuts[i];
     if(i<0)return 'You made it all the way down.';
+    if(i===0&&planRise(P))return c.d===t?'Your plan starts today.':daysBetween(t,c.d)===1?'Your plan starts tomorrow.':'Your plan starts '+planDate(c.d)+'. Nothing changes before then.';
     if(c.d===t)return 'Cut day. Go easy on yourself today.';
     if(dn&&dn<5)return 'Day '+dn+' at '+fmtMg(mg)+' mg. Valium leaves slowly, so a cut can take a few days to show up. Feeling a bit off around now is common.';
     if(daysBetween(t,c.d)===1)return 'Cut tomorrow, if you feel steady. Staying put is a win too.';
@@ -10279,7 +10283,7 @@
     if(!c)return h+'<section class="card ppl-c"><h2 class="ppl-h">No cuts left</h2><p class="ppl-s">Keep your doctor in the loop for the next few weeks. Valium can take a while to fully clear.</p></section>';
     var nd=daysBetween(t,c.d),cur=planLevel(P.cuts,P.from,addKey(c.d,-1)),rough=0;
     for(var j=0;j<3;j++)if(data.pills.feel[addKey(t,-j)]==='rough')rough++;
-    return h+'<section class="card ppl-c"><div class="ppl-hd"><h2 class="ppl-h">'+(nd?'Next cut':'Today’s cut')+'</h2><span>'+planDate(c.d)+(nd?' · in '+nDays(nd):'')+'</span></div>'+
+    return h+'<section class="card ppl-c"><div class="ppl-hd"><h2 class="ppl-h">'+(i===0&&planRise(P)?'Plan starts':nd?'Next cut':'Today’s cut')+'</h2><span>'+planDate(c.d)+(nd?' · in '+nDays(nd):'')+'</span></div>'+
       planEditHTML(P,i,'n')+
       '<p class="ppl-k">'+(rough>1?'Two rough days lately. Stay at '+fmtMg(cur)+' mg?':'Not ready? Stay at '+fmtMg(cur)+' mg for')+'</p>'+
       '<div class="btn-row"><button class="btn acc" id="ph-3" data-pl="hold" data-n="3">3 more days</button><button class="btn acc" id="ph-7" data-pl="hold" data-n="7">1 more week</button></div></section>';
@@ -10292,7 +10296,7 @@
     if(m<lo)m=lo;if(m>hi)m=hi;
     var d0=dateOf(m+'-01'),len=new Date(d0.getFullYear(),d0.getMonth()+1,0).getDate(),lead=d0.getDay(),top=1,cells='',x;
     P.cuts.forEach(function(c){if(c.mg>top)top=c.mg;});
-    var cutOn=Object.create(null);P.cuts.forEach(function(c){cutOn[c.d]=1;});
+    var cutOn=Object.create(null);P.cuts.forEach(function(c,j){if(j||!planRise(P))cutOn[c.d]=1;});
     for(x=0;x<lead;x++)cells+='<span></span>';
     for(x=1;x<=len;x++){
       var k=m+'-'+pad(x),past=k<t,G=L.by[k],lv=null,fig='',say='';
@@ -10318,8 +10322,8 @@
     P.cuts.forEach(function(c,j){if(c.d===k)i=j;if(!nx&&c.d>k)nx=c;});
     h='<div class="px-in ppl-day" role="group" aria-label="'+esc(planDate(k))+'"><div class="ppl-hd"><h3>'+planDate(k)+'</h3><button class="btn sm ghost" id="pd-x" data-pl="close">Close</button></div>';
     if(k<=t)h+='<p>Logged: <b>'+(G?(G.all?fmtMg(G.mg)+' mg':pillDosesTxt(G.n)):'nothing')+'</b>'+(k===t?' so far':'')+(dn?' · plan '+fmtMg(lv)+' mg':'')+'</p>';
-    if(i>=0&&k>=t)h+='<p><b>Cut day.</b> New total for the whole day:</p>'+planEditHTML(P,i,'d');
-    else if(k>=t)h+='<p>'+(lv?'<b>'+fmtMg(lv)+' mg</b> for the whole day'+(dn?', day '+dn+' at this dose':'')+'.'+(nx?' Next cut '+planDate(nx.d)+'.':''):'Nothing to take. You did it.')+'</p>';
+    if(i>=0&&k>=t)h+='<p><b>'+(i===0&&planRise(P)?'Your plan starts.':'Cut day.')+'</b> New total for the whole day:</p>'+planEditHTML(P,i,'d');
+    else if(k>=t)h+='<p>'+(lv?'<b>'+fmtMg(lv)+' mg</b> for the whole day'+(dn?', day '+dn+' at this dose':'')+'.'+(nx?(nx===P.cuts[0]&&planRise(P)?' Your plan starts ':' Next cut ')+planDate(nx.d)+'.':''):'Nothing to take. You did it.')+'</p>';
     h+=k<=t?feelsHTML(k)+(data.pills.feel[k]?'<p class="ppl-said">'+feelSaid(k)+'</p>':''):'<p>You can check in once this day comes.</p>';
     return h+'</div>';
   }
@@ -10358,7 +10362,7 @@
       var wk=null;P.cuts.forEach(function(c,i){if(!wk&&c.mg&&(!P.cuts[i+1]||daysBetween(c.d,P.cuts[i+1].d)>=7))wk=addKey(c.d,7);});
       var pt=function(g,a,d,b){var got=d===true||(!!d&&d!==false&&d<=t);return '<div class="ppl-b'+(got?' got':'')+'"><i>'+g+'</i><b>'+a+'</b><span>'+(got?'Earned':typeof d==='string'?fmtShort(dateOf(d)):b)+'</span></div>';};
       h+='<section class="card ppl-c"><h2 class="ppl-h">Patches</h2><div class="ppl-bs">'+
-        pt('Hi','First check-in',nf>0,'Any day')+pt('II','Stayed put',P.holds>0,'When you need it')+pt('7','A week at one dose',wk,'')+
+        pt('Hi','First note',nf>0,'Any day')+pt('II','Stayed put',P.holds>0,'When you need it')+pt('7','A week at one dose',wk,'')+
         // a dose patch only where the plan starts over it: nothing is earned by starting low
         [[20,'19','In the teens'],[10,'9','Single digits'],[5.001,'5','5 mg or less']].filter(function(x){return P.from>=x[0];}).map(function(x){return pt(x[1],x[2],by(x[0]),'');}).join('')+
         pt('0','Zero',by(0.001),'')+'</div></section>';
@@ -10399,6 +10403,13 @@
       if(P)return;
       var D=planDraft();
       if(D.err){planUI.msg=D.err;$('planMsg').textContent=D.err;return;}
+      /* more than the last full day logged: that day may be half logged, so
+         this asks once and never refuses. Changing a field asks again. */
+      var bs=planBase(t),sure=[D.d,D.mg,D.st,bs].join('|');
+      if(bs!==null&&D.mg>bs&&planUI.sure!==sure){
+        planUI.sure=sure;planUI.msg=fmtMg(D.mg)+' mg is more than the '+fmtMg(bs)+' mg on your last full day logged. If that’s right, tap again.';
+        $('planMsg').textContent=planUI.msg;return;
+      }
       var ae=document.activeElement;if(ae&&ae.blur)ae.blur();
       cuts=planMake(D.d,D.mg,D.st,b.dataset.pace);
       planUI={mo:null,open:null,draft:{},msg:''};
@@ -10419,7 +10430,7 @@
       var n=+b.dataset.n;
       cuts=P.cuts.map(function(c){return {d:c.d>=t?addKey(c.d,n):c.d,mg:c.mg};});
       k=planNext(P);if(k<0)return;
-      planSet(planWith(P,{holds:P.holds+1,cuts:cuts}),'Staying put. Next cut '+planDate(cuts[k].d),'Zero moves to '+planDate(cuts[cuts.length-1].d));
+      planSet(planWith(P,{holds:P.holds+1,cuts:cuts}),'Staying put. '+(k===0&&planRise(P)?'Your plan starts ':'Next cut ')+planDate(cuts[k].d),'Zero moves to '+planDate(cuts[cuts.length-1].d));
     }
     else if(a==='mg'){
       var i=+b.dataset.i,nx=planWith(P,{});if(!nx.cuts[i])return;
@@ -10436,7 +10447,7 @@
   });
   $('vPcal').addEventListener('input',function(ev){
     var k=ev.target.dataset&&ev.target.dataset.psIn;if(!k)return;
-    planUI.draft[k]=ev.target.value;planUI.msg='';$('planMsg').textContent='';
+    planUI.draft[k]=ev.target.value;planUI.msg='';planUI.sure='';$('planMsg').textContent='';
     ['quick','steady'].forEach(function(p){var s=$('pp-'+p).querySelector('span');if(s)s.innerHTML=planPaceSub(p);});
   });
 

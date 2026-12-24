@@ -129,9 +129,31 @@ for (const run of RUNS) {
   const smoking = () => page.evaluate(() => { const d = JSON.parse(localStorage.getItem('ttz2')); delete d.pills; delete d._ts; return JSON.stringify(d); });
   const plan = () => page.evaluate(() => JSON.parse(localStorage.getItem('ttz2')).pills.plan);
   const before = await smoking();
-  await page.fill('#ps-d', await page.evaluate(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }));
-  await page.fill('#ps-mg', '8'); await page.fill('#ps-st', '2'); await check('Pills plan, setup filled in');
-  await press('[data-pl="start"][data-pace="quick"]'); await check('Pills plan');
+  const tomorrow = await page.evaluate(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; });
+  const setup = async (mg, st) => { await page.fill('#ps-d', tomorrow); await page.fill('#ps-mg', mg); await page.fill('#ps-st', st); };
+  const msg = () => page.evaluate(() => document.querySelector('#planMsg').textContent);
+  // the last full day logged, as the setup card says it; null when there is none
+  const base = await page.evaluate(() => { const m = /last full day logged came to ([\d.]+) mg/.exec(document.querySelector('#planHost').textContent); return m ? +m[1] : null; });
+  // a first dose over that day asks once, and a changed field asks again
+  await setup('100', '50'); await press('[data-pl="start"][data-pace="quick"]');
+  if (base !== null) {
+    if (await plan()) fail('a first dose over the last full day made a plan on one tap');
+    if (await msg() !== `100 mg is more than the ${base} mg on your last full day logged. If that’s right, tap again.`) fail('the double check says: ' + await msg());
+    await page.fill('#ps-st', '25'); if (await msg()) fail('changing a field left the double check up');
+    await press('[data-pl="start"][data-pace="quick"]'); if (await plan()) fail('a changed field did not ask again');
+    await check('Pills plan, double check');
+    await press('[data-pl="start"][data-pace="quick"]');
+  }
+  const pr = await plan(), want = base !== null ? '100,75,50,25,0' : '100,50,0';
+  if (!pr || pr.cuts.map(c => c.mg).join() !== want) fail('the plan after the double check is ' + JSON.stringify(pr));
+  const said = await page.evaluate(() => document.querySelector('#planHost').textContent);
+  if (base !== null && (!said.includes('Your plan starts tomorrow.') || !said.includes('Plan starts') || said.includes('Next cut'))) fail('a first dose that is not lower is called a cut');
+  await press('#toastAct'); if (await plan()) fail('Undo did not take the new plan away');
+
+  await setup('8', '2'); await check('Pills plan, setup filled in');
+  await press('[data-pl="start"][data-pace="quick"]');
+  if (base !== null && base < 8) { if (await plan()) fail('8 mg did not ask first'); await press('[data-pl="start"][data-pace="quick"]'); }
+  await check('Pills plan');
   const p0 = await plan();
   if (!p0 || p0.cuts.map(c => c.mg).join() !== '8,6,4,2,0') fail('plan is ' + JSON.stringify(p0));
   await press('#ph-7'); await check('Pills plan, stayed a week');
